@@ -125,3 +125,94 @@ export async function changeServerIp(serverId: number, serverIp: string | null):
 	const {data} = await axios.post<ServerIpChangeResult>("/api/v1/change-server-ip", {serverId, serverIp});
 	return data;
 }
+
+/* ------------------------------------------------------- приложения -------- */
+
+export interface AppRelease {
+	id: number;
+	platform: string;
+	platformTitle: string;
+	version: string;
+	versionCode: number | null;
+	fileName: string;
+	contentType: string;
+	sizeBytes: number;
+	sha256: string;
+	releaseNotes: string | null;
+	mandatory: boolean;
+	isLatest: boolean;
+	uploadedAt: string;
+	uploadedBy: string | null;
+	downloads: number;
+	downloadUrl: string;
+}
+
+export interface AppPlatformReleases {
+	platform: string;
+	platformTitle: string;
+	downloadUrl: string;
+	suggestedExtensions: string[];
+	latest: AppRelease | null;
+	releases: AppRelease[];
+}
+
+export interface AppUploadRequest {
+	platform: string;
+	version: string;
+	versionCode?: number | null;
+	releaseNotes?: string | null;
+	mandatory?: boolean;
+	publish?: boolean;
+	file: File;
+}
+
+/** Все платформы с опубликованной сборкой и историей загрузок. */
+export async function fetchAppReleases(): Promise<AppPlatformReleases[]> {
+	const {data} = await axios.get<AppPlatformReleases[]>("/api/v1/apps");
+	return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Загружает сборку. onProgress получает процент отправленного: установщик
+ * весит сотни мегабайт, и без прогресса загрузка выглядит как зависание.
+ */
+export async function uploadAppRelease(
+	request: AppUploadRequest,
+	onProgress?: (percent: number) => void,
+): Promise<AppRelease> {
+	const form = new FormData();
+	form.append("platform", request.platform);
+	form.append("version", request.version);
+	form.append("file", request.file);
+	if (request.versionCode != null) form.append("versionCode", String(request.versionCode));
+	if (request.releaseNotes) form.append("releaseNotes", request.releaseNotes);
+	form.append("mandatory", String(request.mandatory === true));
+	form.append("publish", String(request.publish !== false));
+
+	const {data} = await axios.post<AppRelease>("/api/v1/apps/upload", form, {
+		onUploadProgress: event => {
+			if (!onProgress) return;
+			const total = event.total ?? request.file.size;
+			if (total > 0) onProgress(Math.min(100, Math.round((event.loaded * 100) / total)));
+		},
+	});
+	return data;
+}
+
+/** Делает уже загруженную сборку текущей — ей же и откатываются назад. */
+export async function publishAppRelease(releaseId: number): Promise<AppRelease> {
+	const {data} = await axios.post<AppRelease>(`/api/v1/apps/${releaseId}/publish`);
+	return data;
+}
+
+export async function editAppRelease(
+	releaseId: number,
+	changes: {releaseNotes?: string | null; mandatory?: boolean},
+): Promise<AppRelease> {
+	const {data} = await axios.post<AppRelease>(`/api/v1/apps/${releaseId}`, changes);
+	return data;
+}
+
+export async function deleteAppRelease(releaseId: number): Promise<void> {
+	await axios.delete(`/api/v1/apps/${releaseId}`);
+}

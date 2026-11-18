@@ -49,6 +49,12 @@
 							Менеджер серверов
 						</q-item-section>
 					</q-item>
+					<q-item clickable v-close-popup @click="isAppReleasesDialogOpened = true">
+						<q-item-section class="menu-item-container">
+							<q-icon size="18px" name="download"/>
+							Приложения
+						</q-item-section>
+					</q-item>
 				</q-list>
 			</q-menu>
 		</q-btn>
@@ -478,6 +484,8 @@
         </q-card>
     </q-dialog>
 
+    <AppReleasesDialog v-model="isAppReleasesDialogOpened"/>
+
 </template>
 
 <script lang="ts">
@@ -491,9 +499,12 @@ import {ProxyProtocol} from "../../models/ProxyProtocol";
 import {changeServerIp, deleteProtocol, deleteServer} from "../../api/adminApi";
 import type {ServerIpChangeResult} from "../../api/adminApi";
 import {User} from "../../models/User";
+import AppReleasesDialog from "./AppReleasesDialog.vue";
 
 export default {
 	name: "Header",
+
+	components: {AppReleasesDialog},
 
 	data: () => ({
 		isNewUserDialogOpened: false,
@@ -577,6 +588,7 @@ export default {
 		],
 
 		isServerManagerDialogOpened: false,
+		isAppReleasesDialogOpened: false,
 		deletingServerId: null as number | null,
 		deletingProtocolId: null as number | null,
 	}),
