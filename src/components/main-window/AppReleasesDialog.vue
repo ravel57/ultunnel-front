@@ -15,6 +15,7 @@
 				active-color="dark"
 				indicator-color="dark"
 				align="left"
+				:breakpoint="0"
 				class="platform-tabs"
 			>
 				<q-tab
