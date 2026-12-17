@@ -185,7 +185,7 @@
 					/>
 				</div>
 
-                <template v-if="protocolType === 'SSH'">
+                <template v-if="protocolTypesSelected.includes('SSH')">
                 <div class="input-new-user-container">
                     <span class="label-for-new-user-creation">Порт SSH</span>
                     <q-input dense outlined v-model="protocolPort" type="number"/>
@@ -209,23 +209,33 @@
 				</div>
                 </template>
 				<div class="input-new-user-container">
-					<span class="label-for-new-user-creation">Тип</span>
+					<div class="row items-center justify-between">
+						<span class="label-for-new-user-creation">Типы</span>
+						<div v-if="availableProtocolTypes.length > 0" class="row q-gutter-xs">
+							<q-btn flat dense no-caps size="sm" color="primary" label="Выбрать все" @click="selectAllAvailableProtocols"/>
+							<q-btn v-if="protocolTypesSelected.length > 0" flat dense no-caps size="sm" color="grey-7" label="Снять все" @click="protocolTypesSelected = []"/>
+						</div>
+					</div>
 					<q-select
 						outlined
-						v-model="protocolType"
-						label="Выберите тип"
+						multiple
+						use-chips
+						options-dense
+						v-model="protocolTypesSelected"
+						label="Выберите типы"
 						:options="availableProtocolTypes.map(it => it.name)"
+						:disable="availableProtocolTypes.length === 0"
 					/>
 				</div>
 			</div>
-            <div v-if="protocolFormError" class="text-negative" role="alert">{{ protocolFormError }}</div>
+            <div v-if="protocolFormError" class="text-negative" role="alert" style="white-space: pre-line">{{ protocolFormError }}</div>
 			<q-btn
 				class="new-user-modal-create-btn"
 				:loading="isCreatingProtocol"
-				:disable="!protocolServer || !availableProtocolTypes.some(it => it.name === protocolType)"
+				:disable="!protocolServer || validSelectedProtocolTypes.length === 0"
 				@click="createNewProtocol"
 			>
-				Создать
+				{{ validSelectedProtocolTypes.length > 1 ? `Создать (${validSelectedProtocolTypes.length})` : 'Создать' }}
 			</q-btn>
 		</q-card>
 	</q-dialog>
@@ -250,19 +260,29 @@
 					/>
 				</div>
 				<div class="input-new-user-container">
-					<span class="label-for-new-user-creation">Протокол</span>
+					<div class="row items-center justify-between">
+						<span class="label-for-new-user-creation">Протоколы</span>
+						<div v-if="bulkTypeOptions.length > 0" class="row q-gutter-xs">
+							<q-btn flat dense no-caps size="sm" color="primary" label="Выбрать все" @click="bulkTypes = [...bulkTypeOptions]"/>
+							<q-btn v-if="bulkTypes.length > 0" flat dense no-caps size="sm" color="grey-7" label="Снять все" @click="bulkTypes = []"/>
+						</div>
+					</div>
 					<q-select
 						outlined
-						v-model="this.bulkType"
-						label="Выберите протокол"
+						multiple
+						use-chips
+						options-dense
+						v-model="this.bulkTypes"
+						label="Выберите протоколы"
 						:options="this.bulkTypeOptions"
 						:disable="this.bulkTypeOptions.length === 0"
 					/>
 				</div>
-				<div v-if="this.bulkError" class="bulk-error">
+				<div v-if="this.bulkError" class="bulk-error" style="white-space: pre-line">
 					{{ this.bulkError }}
 				</div>
 				<div v-if="this.bulkResult" class="bulk-result">
+					<div v-if="this.bulkResult.protocolsCount > 1">Обработано протоколов: {{ this.bulkResult.protocolsCount }}</div>
 					<div>Всего пользователей: {{ this.bulkResult.total }}</div>
 					<div>Изменено: {{ this.bulkResult.affected }}</div>
 					<div>Пропущено: {{ this.bulkResult.skipped }}</div>
@@ -282,6 +302,7 @@
 			<q-btn
 				class="new-user-modal-create-btn"
 				:loading="this.bulkLoading"
+				:disable="!bulkServerObject || bulkTypes.length === 0"
 				@click="addProtocolToAllUsers"
 			>
 				Добавить всем
@@ -289,6 +310,7 @@
 			<q-btn
 				class="bulk-delete-btn"
 				:loading="this.bulkLoading"
+				:disable="!bulkServerObject || bulkTypes.length === 0"
 				@click="confirmBulkDelete"
 			>
 				Удалить у всех
@@ -302,10 +324,10 @@
 				Удалить у всех?
 			</div>
 			<div class="bulk-confirm-text">
-				Протокол {{ this.bulkType || "—" }} будет удалён у всех пользователей сервера
+				{{ bulkTypes.length > 1 ? `Протоколы ${bulkTypes.join(", ")} будут удалены` : `Протокол ${bulkTypes[0] || "—"} будет удалён` }} у всех пользователей сервера
 				{{ this.bulkServer || "—" }}. Действие необратимо.
 			</div>
-            <div v-if="bulkType !== 'SSH'" class="bulk-confirm-text">
+            <div v-if="bulkTypes.some(t => t !== 'SSH')" class="bulk-confirm-text">
                 Учётные записи клиентов, их трафик и все привязки будут полностью удалены из серверной панели.
             </div>
 			<q-btn
@@ -341,10 +363,19 @@
 			<div v-else class="server-manager-list">
 				<div v-for="server in store.servers" :key="server.id" class="server-manager-item">
 					<div class="server-manager-header">
-						<div class="server-manager-name">
+						<div class="server-manager-name" :class="{ 'server-hidden': server.hidden }">
 							<strong>{{ server.name }}</strong>
 							<span>{{ server.host }}</span>
 						</div>
+                        <q-btn flat round dense
+                            :icon="server.hidden ? 'visibility_off' : 'visibility'"
+                            :color="server.hidden ? 'warning' : undefined"
+                            :aria-label="server.hidden ? 'Показать сервер' : 'Скрыть сервер'"
+                            :loading="togglingHiddenServerId === server.id"
+                            :disable="deletingServerId !== null || deletingProtocolId !== null || togglingHiddenServerId !== null"
+                            @click="toggleServerHidden(server)">
+                            <q-tooltip>{{ server.hidden ? 'Показать сервер' : 'Скрыть сервер' }}</q-tooltip>
+                        </q-btn>
                         <q-btn flat round dense icon="edit" aria-label="Изменить параметры сервера"
                             :disable="deletingServerId !== null || deletingProtocolId !== null || isSavingServer"
                             @click="openServerEditor(server)">
@@ -428,8 +459,20 @@
                 </div>
                 <div class="input-new-user-container">
                     <span class="label-for-new-user-creation">Адрес панели для замера скорости</span>
-                    <q-input dense outlined v-model="editServerSpeedtestBaseUrl" placeholder="https://panel.example.com/sub" :disable="isSavingServer"/>
-                    <small>Адрес сервера подписок с его путём, без ID подписки. Необязательно.</small>
+                    <div class="row items-center q-gutter-sm">
+                        <q-input class="col" dense outlined v-model="editServerSpeedtestBaseUrl" placeholder="https://panel.example.com/sub" :disable="isSavingServer || isConfiguringSpeedtest"/>
+                        <q-btn
+                            outline
+                            dense
+                            color="primary"
+                            label="Авто-настроить"
+                            :loading="isConfiguringSpeedtest"
+                            :disable="isSavingServer"
+                            @click="autoConfigureSpeedtest"
+                        />
+                    </div>
+                    <small>Адрес сервера подписок с его путём, без ID подписки. Заполняется автоматически при сохранении или по кнопке.</small>
+                    <small v-if="speedtestConfigStatus" class="text-positive">{{ speedtestConfigStatus }}</small>
                 </div>
                 <div class="input-new-user-container">
                     <span class="label-for-new-user-creation">Путь к сертификату (fullchain.pem)</span>
@@ -535,6 +578,8 @@ export default {
         editServerCertificateFile: "",
         editServerPrivateKeyFile: "",
         editServerSpeedtestBaseUrl: "",
+        isConfiguringSpeedtest: false,
+        speedtestConfigStatus: "",
         serverEditorError: "",
 		isNewServerDialogOpened: false,
 		newServerName: "",
@@ -560,14 +605,14 @@ export default {
 		protocolSubdomain: "",
 		protocolLogin: "",
 		protocolPassword: "",
-		protocolType: "",
+		protocolTypesSelected: [] as string[],
 		proxyPort: "",
 		useServerIp: false,
 		serverIp: "",
 		isBulkDialogOpened: false,
 		isBulkDeleteConfirmOpened: false,
 		bulkServer: "",
-		bulkType: "",
+		bulkTypes: [] as string[],
 		bulkLoading: false,
 		bulkResult: null,
 		bulkError: "",
@@ -591,6 +636,7 @@ export default {
 		isAppReleasesDialogOpened: false,
 		deletingServerId: null as number | null,
 		deletingProtocolId: null as number | null,
+		togglingHiddenServerId: null as number | null,
 	}),
 
 	methods: {
@@ -637,8 +683,39 @@ export default {
             this.editServerCertificateFile = server.certificateFile ?? ""
             this.editServerPrivateKeyFile = server.privateKeyFile ?? ""
             this.editServerSpeedtestBaseUrl = server.speedtestBaseUrl ?? ""
+            this.speedtestConfigStatus = ""
             this.serverEditorError = ""
             this.isServerEditorOpened = true
+        },
+
+        async autoConfigureSpeedtest() {
+            if (this.isConfiguringSpeedtest || this.editingServerId == null) return
+            this.isConfiguringSpeedtest = true
+            this.speedtestConfigStatus = ""
+            this.serverEditorError = ""
+            try {
+                const { data } = await axios.post(`/api/v1/auto-configure-speedtest/${this.editingServerId}`)
+                if (data?.publicBaseUrl) {
+                    this.editServerSpeedtestBaseUrl = data.publicBaseUrl
+                }
+                const parts = []
+                if (data?.iperfHost && data?.portStart && data?.portEnd) {
+                    parts.push(`${data.iperfHost}:${data.portStart}-${data.portEnd}`)
+                }
+                if (data?.iperfInstalled === false) {
+                    parts.push("iperf3 не установлен на сервере")
+                }
+                if (data?.restartRequired) {
+                    parts.push("требуется перезапуск панели")
+                }
+                this.speedtestConfigStatus = parts.length ? `Спидтест настроен (${parts.join(", ")})` : "Спидтест настроен"
+                await this.store.fetchServers()
+            } catch (error) {
+                this.serverEditorError = axios.isAxiosError(error)
+                    ? String(error.response?.data?.message || error.message) : String(error)
+            } finally {
+                this.isConfiguringSpeedtest = false
+            }
         },
 
         async saveServerSettings() {
@@ -747,30 +824,51 @@ export default {
 			}
 		},
 
+		selectAllAvailableProtocols() {
+			const managed = this.availableProtocolTypes
+				.map(it => it.name)
+				.filter(name => name !== "SSH")
+			this.protocolTypesSelected = managed.length > 0
+				? managed
+				: this.availableProtocolTypes.map(it => it.name)
+		},
+
 		async createNewProtocol() {
-			if (!this.protocolServer || !this.protocolType || this.isCreatingProtocol) return
+			const selected = this.validSelectedProtocolTypes
+			if (!this.protocolServer || selected.length === 0 || this.isCreatingProtocol) return
 
 			const server = this.store.servers.find(it => String(it.id) === this.protocolServer)
 			if (!server) return
 
-            if (!this.availableProtocolTypes.some(it => it.name === this.protocolType)) return
             this.protocolFormError = ""
 			this.isCreatingProtocol = true
+			const errors: string[] = []
+			const succeeded = new Set<string>()
 			try {
-                const payload = this.protocolType === "SSH" ? {
-                    type: this.protocolType, login: this.protocolLogin, password: this.protocolPassword,
-                    port: Number(this.protocolPort), proxyPort: Number(this.proxyPort || this.protocolPort),
-                    serverIp: this.useServerIp ? this.serverIp : null,
-                } : {type: this.protocolType}
-                await axios.post(`/api/v1/add-proxy-to/${server.id}`, payload)
+				for (const type of selected) {
+					try {
+						const payload = type === "SSH" ? {
+							type, login: this.protocolLogin, password: this.protocolPassword,
+							port: Number(this.protocolPort), proxyPort: Number(this.proxyPort || this.protocolPort),
+							serverIp: this.useServerIp ? this.serverIp : null,
+						} : {type}
+						await axios.post(`/api/v1/add-proxy-to/${server.id}`, payload)
+						succeeded.add(type)
+					} catch (error) {
+						const msg = axios.isAxiosError(error)
+							? String(error.response?.data?.message || error.message) : String(error)
+						errors.push(`${type}: ${msg}`)
+					}
+				}
 
 				await this.store.fetchServers()
-				this.resetProtocolForm()
-				this.isNewProtocolDialogOpened = false
-			} catch (error) {
-                this.protocolFormError = axios.isAxiosError(error)
-                    ? String(error.response?.data?.message || error.message) : String(error)
-                if (axios.isAxiosError(error) && error.response?.status === 409) await this.store.fetchServers()
+				if (errors.length === 0) {
+					this.resetProtocolForm()
+					this.isNewProtocolDialogOpened = false
+				} else {
+					this.protocolTypesSelected = this.protocolTypesSelected.filter(t => !succeeded.has(t))
+					this.protocolFormError = errors.join("\n")
+				}
 			} finally {
 				this.isCreatingProtocol = false
 			}
@@ -783,7 +881,7 @@ export default {
 			this.protocolSubdomain = ""
 			this.protocolLogin = ""
 			this.protocolPassword = ""
-			this.protocolType = ""
+			this.protocolTypesSelected = []
 			this.proxyPort = ""
 			this.useServerIp = false
 			this.serverIp = ""
@@ -792,6 +890,22 @@ export default {
 		protocolTypeName(protocol: ProxyProtocol): string {
 			const type = protocol?.type as any
 			return typeof type === "string" ? type : (type?.name ?? "Протокол")
+		},
+
+		async toggleServerHidden(server: ProxyServer) {
+			if (this.togglingHiddenServerId !== null || this.deletingServerId !== null || this.deletingProtocolId !== null) return
+			this.togglingHiddenServerId = server.id
+			try {
+				await axios.post("/api/v1/set-server-hidden", {
+					serverId: server.id,
+					hidden: !server.hidden,
+				})
+				await this.store.fetchServers()
+			} catch (error) {
+				console.error("Не удалось изменить видимость сервера", error)
+			} finally {
+				this.togglingHiddenServerId = null
+			}
 		},
 
 		async removeServer(server: ProxyServer) {
@@ -836,9 +950,9 @@ export default {
 		},
 
 		confirmBulkDelete() {
-			if (!this.bulkServerObject || !this.bulkType) {
+			if (!this.bulkServerObject || this.bulkTypes.length === 0) {
 				this.bulkResult = null
-				this.bulkError = "Выберите сервер и протокол"
+				this.bulkError = "Выберите сервер и хотя бы один протокол"
 				return
 			}
 
@@ -853,36 +967,73 @@ export default {
 
 		async sendBulkAction(isAdd: boolean): Promise<void> {
 			const server = this.bulkServerObject
-			if (!server || !this.bulkType) {
+			const selectedTypes = [...this.bulkTypes]
+			if (!server || selectedTypes.length === 0) {
 				this.bulkResult = null
-				this.bulkError = "Выберите сервер и протокол"
+				this.bulkError = "Выберите сервер и хотя бы один протокол"
 				return
-			}
-
-			const data = {
-				type: this.bulkType,
-				proxyServerId: server.id,
 			}
 
 			this.bulkLoading = true
 			this.bulkError = ""
 			this.bulkResult = null
 
-			try {
-				const response = isAdd
-					? await axios.post("/api/v1/add-proxy-to-all-users", data)
-					: await axios.delete("/api/v1/delete-proxy-from-all-users", {
-						data,
-						headers: {"Content-Type": "application/json"},
-					})
+			const aggregated = {
+				protocolsCount: selectedTypes.length,
+				total: 0,
+				affected: 0,
+				skipped: 0,
+				failed: 0,
+				configsRemoved: null as number | null,
+				errors: [] as Array<{ userName?: string; userId?: number | string; message: string }>,
+			}
+			const requestErrors: string[] = []
 
-				this.bulkResult = response.data
-				this.store.fetchData()
-			} catch (error) {
-				console.error("Не удалось выполнить массовое действие", error)
-				this.bulkError = error?.response?.data?.message
-					|| error?.message
-					|| "Не удалось выполнить массовое действие"
+			try {
+				for (const type of selectedTypes) {
+					const data = {
+						type,
+						proxyServerId: server.id,
+					}
+					try {
+						const response = isAdd
+							? await axios.post("/api/v1/add-proxy-to-all-users", data)
+							: await axios.delete("/api/v1/delete-proxy-from-all-users", {
+								data,
+								headers: {"Content-Type": "application/json"},
+							})
+						const res = response.data || {}
+						aggregated.total = Math.max(aggregated.total, Number(res.total || 0))
+						aggregated.affected += Number(res.affected || 0)
+						aggregated.skipped += Number(res.skipped || 0)
+						aggregated.failed += Number(res.failed || 0)
+						if (res.configsRemoved != null) {
+							aggregated.configsRemoved = (aggregated.configsRemoved ?? 0) + Number(res.configsRemoved)
+						}
+						if (Array.isArray(res.errors)) {
+							for (const err of res.errors) {
+								aggregated.errors.push({
+									...err,
+									message: selectedTypes.length > 1 ? `[${type}] ${err.message}` : err.message,
+								})
+							}
+						}
+					} catch (error: any) {
+						console.error(`Не удалось выполнить массовое действие для ${type}`, error)
+						const msg = error?.response?.data?.message
+							|| error?.message
+							|| "Не удалось выполнить массовое действие"
+						requestErrors.push(selectedTypes.length > 1 ? `${type}: ${msg}` : msg)
+					}
+				}
+
+				if (requestErrors.length < selectedTypes.length) {
+					this.bulkResult = aggregated
+					this.store.fetchData()
+				}
+				if (requestErrors.length > 0) {
+					this.bulkError = requestErrors.join("\n")
+				}
 			} finally {
 				this.bulkLoading = false
 			}
@@ -897,6 +1048,10 @@ export default {
             if (existing.has("TROJAN2")) existing.add("TROJAN")
             return this.protocolTypes.filter(it => !existing.has(it.name))
         },
+		validSelectedProtocolTypes(): string[] {
+			const available = new Set(this.availableProtocolTypes.map(it => it.name))
+			return this.protocolTypesSelected.filter(name => available.has(name))
+		},
 		bulkServerObject() {
 			return this.store.servers.find(it => it.name === this.bulkServer) ?? null
 		},
@@ -918,12 +1073,10 @@ export default {
         isServerEditorOpened(open: boolean) { if (!open) this.editServerPassword = "" },
         isNewServerDialogOpened() { this.serverFormError = "" },
         isNewProtocolDialogOpened() { this.protocolFormError = "" },
-        protocolServer() { this.protocolType = ""; this.protocolFormError = "" },
+        protocolServer() { this.protocolTypesSelected = []; this.protocolFormError = "" },
 		bulkServer() {
-			// Protocols differ per server: drop a selection the new server does not have.
-			if (!this.bulkTypeOptions.includes(this.bulkType)) {
-				this.bulkType = ""
-			}
+			// Protocols differ per server: keep only selections the new server still has.
+			this.bulkTypes = this.bulkTypes.filter(t => this.bulkTypeOptions.includes(t))
 			this.bulkResult = null
 			this.bulkError = ""
 		},
@@ -1095,6 +1248,10 @@ export default {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
+}
+
+.server-manager-name.server-hidden {
+	opacity: 0.55;
 }
 
 .server-manager-name span,

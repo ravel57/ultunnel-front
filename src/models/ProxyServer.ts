@@ -14,6 +14,7 @@ export class ProxyServer {
     certificateFile?: string | null;
     privateKeyFile?: string | null;
     speedtestBaseUrl?: string | null;
+    hidden?: boolean | null;
 
     constructor(id: number, name: string, host: string, proxies: ProxyProtocol[]) {
         this.id = id;
