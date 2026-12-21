@@ -325,10 +325,10 @@
 				Удалить у всех?
 			</div>
 			<div class="bulk-confirm-text">
-				{{ bulkTypes.length > 1 ? `Протоколы ${bulkTypes.join(", ")} будут удалены` : `Протокол ${bulkTypes[0] || "—"} будет удалён` }} у всех пользователей сервера
+				{{ bulkRemovalTypes.length > 1 ? `Протоколы ${bulkRemovalTypes.join(", ")} будут удалены` : `Протокол ${bulkRemovalTypes[0] || "—"} будет удалён` }} у всех пользователей сервера
 				{{ this.bulkServer || "—" }}. Действие необратимо.
 			</div>
-            <div v-if="bulkTypes.some(t => t !== 'SSH')" class="bulk-confirm-text">
+            <div v-if="bulkRemovalTypes.some(t => t !== 'SSH')" class="bulk-confirm-text">
                 Учётные записи клиентов, их трафик и все привязки будут полностью удалены из серверной панели.
             </div>
 			<q-btn
@@ -613,7 +613,7 @@ export default {
 		isBulkDialogOpened: false,
 		isBulkDeleteConfirmOpened: false,
 		bulkServer: "",
-		bulkTypes: [] as string[],
+		bulkTypes: [] as Array<{value: number; type: string; label: string}>,
 		bulkLoading: false,
 		bulkResult: null,
 		bulkError: "",
@@ -969,8 +969,8 @@ export default {
 
 		async sendBulkAction(isAdd: boolean): Promise<void> {
 			const server = this.bulkServerObject
-			const selectedTypes = [...this.bulkTypes]
-			if (!server || selectedTypes.length === 0) {
+			const selected = isAdd ? this.bulkTypes : [...new Map(this.bulkTypes.map(item => [item.type, item])).values()]
+			if (!server || selected.length === 0) {
 				this.bulkResult = null
 				this.bulkError = "Выберите сервер и хотя бы один протокол"
 				return
@@ -981,7 +981,7 @@ export default {
 			this.bulkResult = null
 
 			const aggregated = {
-				protocolsCount: selectedTypes.length,
+				protocolsCount: selected.length,
 				total: 0,
 				affected: 0,
 				skipped: 0,
@@ -992,10 +992,12 @@ export default {
 			const requestErrors: string[] = []
 
 			try {
-				for (const type of selectedTypes) {
+				for (const option of selected) {
+					const label = isAdd ? option.label : option.type
 					const data = {
-						type,
+						type: option.type,
 						proxyServerId: server.id,
+						...(isAdd ? {proxyId: option.value} : {}),
 					}
 					try {
 						const response = isAdd
@@ -1016,20 +1018,20 @@ export default {
 							for (const err of res.errors) {
 								aggregated.errors.push({
 									...err,
-									message: selectedTypes.length > 1 ? `[${type}] ${err.message}` : err.message,
+									message: selected.length > 1 ? `[${label}] ${err.message}` : err.message,
 								})
 							}
 						}
 					} catch (error: any) {
-						console.error(`Не удалось выполнить массовое действие для ${type}`, error)
+						console.error(`Не удалось выполнить массовое действие для ${label}`, error)
 						const msg = error?.response?.data?.message
 							|| error?.message
 							|| "Не удалось выполнить массовое действие"
-						requestErrors.push(selectedTypes.length > 1 ? `${type}: ${msg}` : msg)
+						requestErrors.push(selected.length > 1 ? `${label}: ${msg}` : msg)
 					}
 				}
 
-				if (requestErrors.length < selectedTypes.length) {
+				if (requestErrors.length < selected.length) {
 					this.bulkResult = aggregated
 					this.store.invalidateServerConfigs(server.id)
 				}
@@ -1047,7 +1049,6 @@ export default {
             const server = this.store.servers.find(it => String(it.id) === this.protocolServer)
             if (!server) return []
             const existing = new Set((server.proxies ?? []).map(it => it.type?.name))
-            if (existing.has("TROJAN2")) existing.add("TROJAN")
             return this.protocolTypes.filter(it => !existing.has(it.name))
         },
 		validSelectedProtocolTypes(): string[] {
@@ -1058,16 +1059,21 @@ export default {
 			return this.store.servers.find(it => it.name === this.bulkServer) ?? null
 		},
 
-		bulkTypeOptions(): string[] {
-			const proxies = Array.isArray(this.bulkServerObject?.proxies)
-				? this.bulkServerObject.proxies
-				: []
+		bulkTypeOptions(): Array<{value: number; type: string; label: string}> {
+			const proxies = this.bulkServerObject?.proxies ?? []
+			return proxies.map(proxy => {
+				const type = proxy.type.name
+				const multiple = proxies.filter(item => item.type.name === type).length > 1
+				return {
+					value: proxy.id,
+					type,
+					label: multiple ? `${type} · ${proxy.proxyPort || "—"} (#${proxy.id})` : type,
+				}
+			})
+		},
 
-			return [...new Set(
-				proxies
-					.map(proxy => proxy?.type?.name)
-					.filter((name): name is string => typeof name === "string" && name !== ""),
-			)]
+		bulkRemovalTypes(): string[] {
+			return [...new Set(this.bulkTypes.map(option => option.type))]
 		},
 	},
 
@@ -1078,7 +1084,7 @@ export default {
         protocolServer() { this.protocolTypesSelected = []; this.protocolFormError = "" },
 		bulkServer() {
 			// Protocols differ per server: keep only selections the new server still has.
-			this.bulkTypes = this.bulkTypes.filter(t => this.bulkTypeOptions.includes(t))
+			this.bulkTypes = this.bulkTypes.filter(item => this.bulkTypeOptions.some(option => option.value === item.value))
 			this.bulkResult = null
 			this.bulkError = ""
 		},

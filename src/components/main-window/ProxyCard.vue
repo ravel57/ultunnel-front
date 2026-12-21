@@ -15,7 +15,7 @@
 					height="24px"
 					width="24px"
 				>
-				<span>{{ protocol.type.name }}</span>
+				<span>{{ protocolLabel }}</span>
 				<q-spinner
 					v-if="isAdding"
 					class="check-icon"
@@ -95,6 +95,7 @@ import {useStore} from "../../store";
 import axios from "axios";
 
 import {ProxyProtocol} from "../../models/ProxyProtocol";
+import {proxyTypeName} from "../../models/ProxyType";
 import {ProxyServer} from "../../models/ProxyServer";
 import {User} from "../../models/User";
 import {UserProxy} from "../../models/UserProxy";
@@ -134,19 +135,6 @@ export default defineComponent({
 	},
 
 	methods: {
-		normalizeType(value: unknown): string {
-			if (typeof value === "string") {
-				return value.trim().toUpperCase();
-			}
-
-			if (typeof value === "object" && value !== null && "name" in value) {
-				const name = (value as {name?: unknown}).name;
-				return typeof name === "string" ? name.trim().toUpperCase() : "";
-			}
-
-			return "";
-		},
-
 		matchesProtocol(userProxy: UserProxy): boolean {
 			const protocolId = this.protocol?.id;
 			const configProtocolId = userProxy?.proxy?.id;
@@ -156,9 +144,11 @@ export default defineComponent({
 				return String(protocolId) === String(configProtocolId);
 			}
 
-			const protocolName = this.normalizeType(this.protocol?.type);
-			const expectedConfigType = protocolName === "TROJAN2" ? "TROJAN" : protocolName;
-			return expectedConfigType !== "" && this.normalizeType(userProxy?.type) === expectedConfigType;
+			const protocolName = this.protocol.type.name;
+			if (proxyTypeName(userProxy.type) !== protocolName) return false;
+			return !this.hasDuplicateProtocol || (
+				typeof userProxy.server_port === "number" && userProxy.server_port === this.protocol.proxyPort
+			);
 		},
 
 		async addProtocolToUser(): Promise<void> {
@@ -166,7 +156,7 @@ export default defineComponent({
 				return;
 			}
 
-			const protocolType = this.normalizeType(this.protocol?.type);
+			const protocolType = this.protocol.type.name;
 			if (!protocolType) {
 				console.error("Не удалось добавить прокси: у протокола отсутствует type", this.protocol);
 				return;
@@ -176,6 +166,7 @@ export default defineComponent({
 				userId: this.user.id,
 				type: protocolType,
 				proxyServerId: this.server.id,
+				proxyId: this.protocol.id,
 			};
 
 			this.isAdding = true;
@@ -209,7 +200,7 @@ export default defineComponent({
 				await deleteProtocolFromUser(
 					this.user.id,
 					this.server.id,
-					this.normalizeType(this.protocol?.type),
+					this.protocol.type.name,
 					matched.id,
 				);
 
@@ -236,6 +227,16 @@ export default defineComponent({
 	},
 
 	computed: {
+		hasDuplicateProtocol(): boolean {
+			return this.server.proxies.filter(proxy => proxy.type.name === this.protocol.type.name).length > 1;
+		},
+
+		protocolLabel(): string {
+			return this.hasDuplicateProtocol
+				? `${this.protocol.type.name} · ${this.protocol.proxyPort || "#" + this.protocol.id}`
+				: this.protocol.type.name;
+		},
+
 		matchedUserProxy(): UserProxy | undefined {
 			return this.configs.find(config => this.matchesProtocol(config));
 		},

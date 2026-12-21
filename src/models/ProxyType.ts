@@ -3,7 +3,6 @@ import {ProxyTypeValue} from "./ProxyTypeValue";
 export const ProxyType: Record<string, ProxyTypeValue> = {
     VLESS: {name: "VLESS", img: "v2ray.png"},
     TROJAN: {name: "TROJAN", img: "trojan.png"},
-    TROJAN2: {name: "TROJAN2", img: "trojan.png"},
     HYSTERIA2: {name: "HYSTERIA2", img: "hysteria.png"},
     TUIC: {name: "TUIC", img: "hysteria.png"},
     MASQUE: {name: "MASQUE", img: "v2ray.png"},
@@ -15,3 +14,10 @@ export const ProxyType: Record<string, ProxyTypeValue> = {
     AMNEZIA_WG: {name: "AMNEZIA_WG", img: "amnezia-wg.png"},
     NAIVE: {name: "NAIVE", img: "naive.png"},
 };
+
+export function proxyTypeName(value: unknown): string {
+    const name = typeof value === "object" && value !== null && "name" in value ? value.name : value;
+    if (typeof name !== "string") return "";
+    const normalized = name.trim().toUpperCase();
+    return normalized === "TROJAN2" ? "TROJAN" : normalized;
+}
