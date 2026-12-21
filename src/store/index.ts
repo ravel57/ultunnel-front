@@ -5,6 +5,7 @@ import axios from "axios";
 import {ProxyType} from "../models/ProxyType";
 import {ProxyTypeValue} from "../models/ProxyTypeValue";
 import {ProxyProtocol} from "../models/ProxyProtocol";
+import type {TrafficSummary, UserConnectionTraffic} from "../models/ConnectionTraffic";
 
 function normalizeProxyType(value: unknown): ProxyTypeValue | null {
     let normalizedType = "";
@@ -21,11 +22,23 @@ function normalizeProxyType(value: unknown): ProxyTypeValue | null {
     return normalizedType ? ProxyType[normalizedType] ?? null : null;
 }
 
+function withoutCurrentTraffic(summary: TrafficSummary): TrafficSummary {
+    return {...summary, online: null, upPerSecond: null, downPerSecond: null, partial: true};
+}
+
+function withoutCurrentTrafficById(summaries: Record<number, TrafficSummary>): Record<number, TrafficSummary> {
+    return Object.fromEntries(Object.entries(summaries).map(([id, summary]) => [
+        id, withoutCurrentTraffic(summary),
+    ]));
+}
+
 export const useStore = defineStore("main", {
     state: () => ({
         users: [] as User[],
         servers: [] as ProxyServer[],
         searchQuery: "",
+        connectionTraffic: {} as Record<number, UserConnectionTraffic>,
+        trafficError: false,
     }),
 
     getters: {},
@@ -41,6 +54,28 @@ export const useStore = defineStore("main", {
                     ? user.proxiesConfigs
                     : [];
             });
+        },
+
+        async fetchConnectionTraffic() {
+            try {
+                const {data} = await axios.get<Record<number, UserConnectionTraffic>>(
+                    "/api/v1/connection-traffic", {timeout: 10000}
+                );
+                if (data == null || typeof data !== "object" || Array.isArray(data)) {
+                    throw new Error("Некорректный ответ со статистикой подключений");
+                }
+                this.connectionTraffic = data;
+                this.trafficError = false;
+            } catch {
+                this.trafficError = true;
+                this.connectionTraffic = Object.fromEntries(Object.entries(this.connectionTraffic).map(([id, traffic]) => [
+                    id, {
+                        total: withoutCurrentTraffic(traffic.total),
+                        servers: withoutCurrentTrafficById(traffic.servers),
+                        configs: withoutCurrentTrafficById(traffic.configs),
+                    },
+                ]));
+            }
         },
 
         async fetchServers() {

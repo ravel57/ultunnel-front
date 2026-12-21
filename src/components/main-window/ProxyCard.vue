@@ -1,5 +1,5 @@
 <template>
-	<div class="flex">
+	<div class="proxy-card-container">
 		<div
 			class="proxy-card cursor-pointer"
 			:class="[
@@ -62,6 +62,7 @@
 				</div>
 			</div>
 		</div>
+        <TrafficSummary v-if="isAdded" class="config-traffic" :summary="matchedTraffic"/>
 	</div>
 
     <q-banner v-if="removalError" class="bg-red-1 text-negative" role="alert">{{ removalError }}</q-banner>
@@ -87,6 +88,8 @@
 </template>
 
 <script lang="ts">
+import TrafficSummary from "./TrafficSummary.vue";
+import type {TrafficSummary as TrafficStats} from "../../models/ConnectionTraffic";
 import {defineComponent, PropType} from "vue";
 import {useStore} from "../../store";
 import axios from "axios";
@@ -99,8 +102,10 @@ import {deleteProtocolFromUser} from "../../api/adminApi";
 
 export default defineComponent({
 	name: "ProxyCard",
+	components: {TrafficSummary},
 
 	props: {
+		configTraffic: Object as PropType<Record<number, TrafficStats>>,
 		protocol: {
 			type: Object as PropType<ProxyProtocol>,
 			required: true,
@@ -300,6 +305,11 @@ export default defineComponent({
 			);
 		},
 
+        matchedTraffic(): TrafficStats | undefined {
+            const id = this.matchedUserProxy?.id;
+            return id == null ? undefined : this.configTraffic?.[id];
+        },
+
 		isAdded(): boolean {
 			return this.matchedUserProxy !== undefined;
 		},
@@ -313,6 +323,15 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.proxy-card-container {
+    width: 200px;
+}
+
+.config-traffic {
+    display: grid;
+    margin: 6px 0 0;
+}
+
 .qr-modal-card {
 	padding: 24px;
 	border-radius: 8px;

@@ -71,16 +71,22 @@
 			</q-icon>
 		</div>
 	</div>
+    <TrafficSummary class="user-traffic" :summary="traffic?.total"/>
+    <div v-if="onlineServers.length" class="connected-servers">Подключён к {{ onlineServers.join(", ") }}</div>
 	<div v-for="server in servers" :key="server.id">
 		<ProxyServerView
 			style="margin-top: 16px"
 			:server="server"
 			:user="user"
+            :traffic="traffic?.servers[server.id]"
+            :config-traffic="traffic?.configs"
 		/>
 	</div>
 </template>
 
 <script lang="ts">
+import TrafficSummary from "./TrafficSummary.vue";
+import type {UserConnectionTraffic} from "../../models/ConnectionTraffic";
 import ProxyServerView from "./ProxyServerView.vue";
 import {ProxyServer} from "../../models/ProxyServer";
 import {User} from "../../models/User";
@@ -90,7 +96,7 @@ import {regenerateSecretKey, setUserEnabled} from "../../api/adminApi";
 export default {
 	name: "UserView",
 
-	components: {ProxyServerView},
+	components: {ProxyServerView, TrafficSummary},
 
 	data: () => ({
 		isToggling: false,
@@ -102,11 +108,20 @@ export default {
 			type: Object as PropType<User>,
 			required: true
 		},
+        traffic: Object as PropType<UserConnectionTraffic>,
 		servers: {
 			type: Array as PropType<ProxyServer[]>,
 			required: true
 		}
 	},
+
+    computed: {
+        onlineServers(): string[] {
+            return this.servers
+                .filter(server => this.traffic?.servers[server.id]?.online)
+                .map(server => server.name || server.host);
+        },
+    },
 
 	methods: {
 		formatDate(date: Date | string): string {
@@ -173,6 +188,15 @@ export default {
 </script>
 
 <style scoped>
+.user-traffic {
+    margin-top: 12px;
+}
+
+.connected-servers {
+    color: #087647;
+    font-size: 13px;
+}
+
 .set-start-date {
 	display: none;
 }
