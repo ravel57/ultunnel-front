@@ -5,6 +5,15 @@ import axios from "axios";
 import {ProxyType} from "../models/ProxyType";
 import {ProxyTypeValue} from "../models/ProxyTypeValue";
 import {ProxyProtocol} from "../models/ProxyProtocol";
+import type {UserProxy} from "../models/UserProxy";
+
+interface UserServerConfigs {
+    configs: UserProxy[] | null
+    error: string | null
+}
+
+let initialServersRequest: Promise<void> | undefined;
+let serverRequestId = 0;
 
 function normalizeProxyType(value: unknown): ProxyTypeValue | null {
     let normalizedType = "";
@@ -26,9 +35,10 @@ export const useStore = defineStore("main", {
         users: [] as User[],
         servers: [] as ProxyServer[],
         searchQuery: "",
+        serversLoaded: false,
+        userConfigs: {} as Record<number, Record<number, UserServerConfigs>>,
+        configSearchRevision: 0,
     }),
-
-    getters: {},
 
     actions: {
         async fetchUsers() {
@@ -37,19 +47,16 @@ export const useStore = defineStore("main", {
             this.users.forEach((user: User) => {
                 user.createdDate = new Date(user.createdDate);
                 user.nextPaymentDate = new Date(user.nextPaymentDate);
-                user.proxiesConfigs = Array.isArray(user.proxiesConfigs)
-                    ? user.proxiesConfigs
-                    : [];
             });
         },
 
         async fetchServers() {
-            const response = await axios.get('/api/v1/get-all-servers');
-            this.servers = Array.isArray(response.data)
-                ? response.data as ProxyServer[]
-                : [];
+            const requestId = ++serverRequestId;
+            const response = await axios.get<ProxyServer[]>('/api/v1/get-all-servers');
+            if (!Array.isArray(response.data)) throw new Error("Не удалось загрузить список серверов");
+            if (requestId !== serverRequestId) return;
 
-            this.servers.forEach((server: ProxyServer) => {
+            response.data.forEach((server: ProxyServer) => {
                 const proxies = Array.isArray(server.proxies)
                     ? server.proxies
                     : [];
@@ -71,12 +78,50 @@ export const useStore = defineStore("main", {
                     return result;
                 }, []);
             });
+            this.servers = response.data;
+            this.serversLoaded = true;
+        },
+
+        ensureServersLoaded() {
+            if (this.serversLoaded) return Promise.resolve();
+            initialServersRequest ??= this.fetchServers().finally(() => { initialServersRequest = undefined; });
+            return initialServersRequest;
+        },
+
+        async loadUserConfigs(userId: number, serverId: number) {
+            this.userConfigs[userId] ??= {};
+            const byServer = this.userConfigs[userId];
+            const previous = byServer[serverId];
+            if (previous && !previous.error) return;
+
+            byServer[serverId] = {configs: null, error: null};
+            const request = byServer[serverId];
+            try {
+                const {data} = await axios.get<UserProxy[]>(`/api/v1/users/${userId}/servers/${serverId}/configs`);
+                if (!Array.isArray(data)) throw new Error("Не удалось загрузить конфигурации");
+                if (this.userConfigs[userId]?.[serverId] === request) request.configs = data;
+            } catch (error) {
+                if (this.userConfigs[userId]?.[serverId] !== request) return;
+                const message = axios.isAxiosError(error) ? error.response?.data?.message : undefined;
+                request.error = typeof message === "string" ? message : "Не удалось загрузить конфигурации";
+            }
+        },
+
+        invalidateUserConfigs(userId: number, serverId?: number) {
+            if (serverId == null) delete this.userConfigs[userId];
+            else if (this.userConfigs[userId]) delete this.userConfigs[userId][serverId];
+            this.configSearchRevision++;
+        },
+
+        invalidateServerConfigs(serverId: number) {
+            for (const byServer of Object.values(this.userConfigs)) delete byServer[serverId];
+            this.configSearchRevision++;
         },
 
         async fetchData() {
             const results = await Promise.allSettled([
                 this.fetchUsers(),
-                this.fetchServers(),
+                this.ensureServersLoaded(),
             ]);
 
             results.forEach(result => {

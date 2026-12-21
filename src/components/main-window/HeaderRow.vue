@@ -5,6 +5,7 @@
 			dense
 			outlined
 			clearable
+			:debounce="250"
 			v-model="store.searchQuery"
 			placeholder="Поиск пользователей"
 		>
@@ -662,8 +663,8 @@ export default {
                 this.serverIpInitialValue = result.serverIp ?? ""
                 this.newServerIpValue = this.serverIpInitialValue
                 this.serverIpCurrentAddress = result.currentAddress
-                // Every user card renders the address out of its config: reload servers and users.
-                await this.store.fetchData()
+                this.store.invalidateServerConfigs(result.serverId ?? this.serverIpServerId)
+                await this.store.fetchServers()
             } catch (error) {
                 this.serverIpError = axios.isAxiosError(error)
                     ? String(error.response?.data?.message || error.message) : String(error)
@@ -756,9 +757,6 @@ export default {
 				const createdUser = response.data
 				createdUser.createdDate = new Date(createdUser.createdDate)
 				createdUser.nextPaymentDate = new Date(createdUser.nextPaymentDate)
-				createdUser.proxiesConfigs = Array.isArray(createdUser.proxiesConfigs)
-					? createdUser.proxiesConfigs
-					: []
 				this.store.users.push(createdUser)
 
 				// A current search must not hide the user we have just created.
@@ -915,7 +913,9 @@ export default {
 			this.deletingServerId = server.id
 			try {
 				await deleteServer(server.id)
-				await this.store.fetchData()
+				this.store.servers = this.store.servers.filter(item => item.id !== server.id)
+				this.store.invalidateServerConfigs(server.id)
+				await this.store.fetchServers()
 			} catch (error) {
 				console.error("Не удалось удалить сервер", error)
 			} finally {
@@ -931,7 +931,9 @@ export default {
 			this.deletingProtocolId = protocol.id
 			try {
 				await deleteProtocol(server.id, protocol.id)
-				await this.store.fetchData()
+				server.proxies = server.proxies.filter(item => item.id !== protocol.id)
+				this.store.invalidateServerConfigs(server.id)
+				await this.store.fetchServers()
 			} catch (error) {
 				console.error("Не удалось удалить протокол", error)
 			} finally {
@@ -1029,7 +1031,7 @@ export default {
 
 				if (requestErrors.length < selectedTypes.length) {
 					this.bulkResult = aggregated
-					this.store.fetchData()
+					this.store.invalidateServerConfigs(server.id)
 				}
 				if (requestErrors.length > 0) {
 					this.bulkError = requestErrors.join("\n")

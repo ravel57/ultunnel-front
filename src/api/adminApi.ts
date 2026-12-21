@@ -45,6 +45,11 @@ export async function setUserEnabled(userId: number, isEnabled: boolean): Promis
 	]);
 }
 
+export async function deleteDisabledUser(userId: number): Promise<void> {
+	const response = await axios.delete(`/api/v1/delete-user/${userId}`);
+	if (response.status !== 204) throw new Error("Сервер не подтвердил удаление пользователя");
+}
+
 export async function deleteServer(serverId: number): Promise<void> {
 	await requestFirstSupported([
 		{method: "delete", url: `/api/v1/delete-server/${serverId}`},
@@ -76,7 +81,7 @@ export async function deleteProtocolFromUser(
 		...(userProxyId != null ? {userProxyId} : {}),
 	};
 
-	const attempts: ApiAttempt[] = [];
+	const attempts: ApiAttempt[] = [{method: "delete", url: "/api/v1/delete-proxy-from-user", data}];
 
 	if (userProxyId != null) {
 		attempts.push(
@@ -86,7 +91,6 @@ export async function deleteProtocolFromUser(
 	}
 
 	attempts.push(
-		{method: "delete", url: "/api/v1/delete-proxy-from-user", data},
 		{method: "post", url: "/api/v1/delete-proxy-from-user", data},
 		{method: "delete", url: `/api/v1/delete-proxy-from-user/${userId}/${proxyServerId}/${encodeURIComponent(type)}`},
 		{method: "post", url: "/api/v1/remove-proxy-from-user", data},
