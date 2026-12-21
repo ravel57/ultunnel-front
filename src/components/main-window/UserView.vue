@@ -30,6 +30,9 @@
 			@click="deleteUser"
 		/>
 	</div>
+	<q-banner v-if="statusError" class="bg-red-1 text-negative" role="alert">
+		{{ statusError }}
+	</q-banner>
 	<q-banner v-if="deletionError" class="bg-red-1 text-negative" role="alert">
 		{{ deletionError }}
 	</q-banner>
@@ -116,6 +119,7 @@ export default {
 
 	data: () => ({
 		isToggling: false,
+		statusError: "",
 		isRotatingKey: false,
 		isDeleting: false,
 		deletionError: "",
@@ -153,17 +157,16 @@ export default {
 		},
 
 		async setEnabled(value: boolean): Promise<void> {
-			if (this.isToggling || this.isDeleting || this.user.isEnabled === value) return
+			if (this.isToggling || this.isDeleting || this.isRotatingKey) return
 
-			const previousValue = this.user.isEnabled
-			this.user.isEnabled = value
 			this.isToggling = true
-
+			this.statusError = ""
 			try {
 				await setUserEnabled(this.user.id, value)
+				this.user.isEnabled = value
 			} catch (error) {
-				this.user.isEnabled = previousValue
-				console.error("Не удалось изменить состояние пользователя", error)
+				const message = axios.isAxiosError(error) ? error.response?.data?.message : undefined
+				this.statusError = typeof message === "string" ? message : "Не удалось изменить доступ пользователя"
 			} finally {
 				this.isToggling = false
 			}
@@ -203,7 +206,7 @@ export default {
 		},
 
 		async rotateSecretKey(): Promise<void> {
-			if (this.isRotatingKey || this.isDeleting) return
+			if (this.isRotatingKey || this.isDeleting || this.isToggling) return
 			const confirmed = window.confirm(
 				`Выдать пользователю «${this.user.name}» новый secret key?\n` +
 				"Старый перестанет работать: и для скачивания конфигурации, и для control.ultunnel.ru."
