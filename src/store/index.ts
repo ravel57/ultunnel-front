@@ -2,8 +2,7 @@ import {defineStore} from "pinia";
 import {User} from "../models/User";
 import {ProxyServer} from "../models/ProxyServer";
 import axios from "axios";
-import {ProxyType} from "../models/ProxyType";
-import {ProxyTypeValue} from "../models/ProxyTypeValue";
+import {ProxyType, proxyTypeName} from "../models/ProxyType";
 import {ProxyProtocol} from "../models/ProxyProtocol";
 import type {UserProxy} from "../models/UserProxy";
 
@@ -14,21 +13,6 @@ interface UserServerConfigs {
 
 let initialServersRequest: Promise<void> | undefined;
 let serverRequestId = 0;
-
-function normalizeProxyType(value: unknown): ProxyTypeValue | null {
-    let normalizedType = "";
-
-    if (typeof value === "string") {
-        normalizedType = value.trim().toUpperCase();
-    } else if (typeof value === "object" && value !== null && "name" in value) {
-        const name = (value as {name?: unknown}).name;
-        if (typeof name === "string") {
-            normalizedType = name.trim().toUpperCase();
-        }
-    }
-
-    return normalizedType ? ProxyType[normalizedType] ?? null : null;
-}
 
 export const useStore = defineStore("main", {
     state: () => ({
@@ -67,7 +51,7 @@ export const useStore = defineStore("main", {
                         return result;
                     }
 
-                    const type = normalizeProxyType(proxy.type);
+                    const type = ProxyType[proxyTypeName(proxy.type)];
                     if (!type) {
                         console.warn("Пропущен прокси с неизвестным type", proxy);
                         return result;
