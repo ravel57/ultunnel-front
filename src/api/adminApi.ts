@@ -33,16 +33,8 @@ async function requestFirstSupported(attempts: ApiAttempt[]): Promise<void> {
 }
 
 export async function setUserEnabled(userId: number, isEnabled: boolean): Promise<void> {
-	const data = {userId, isEnabled};
-
-	await requestFirstSupported([
-		{method: "post", url: "/api/v1/set-user-enabled", data},
-		{method: "post", url: `/api/v1/set-user-enabled/${userId}`, data: {isEnabled}},
-		{method: "post", url: `/api/v1/set-user-enabled/${userId}/${isEnabled}`},
-		{method: "patch", url: `/api/v1/users/${userId}`, data: {isEnabled}},
-		{method: "put", url: `/api/v1/update-user/${userId}`, data: {isEnabled}},
-		{method: "post", url: "/api/v1/change-user-status", data},
-	]);
+	const response = await axios.post("/api/v1/set-user-enabled", {userId, isEnabled});
+	if (response.status !== 204) throw new Error("Сервер не подтвердил изменение состояния пользователя");
 }
 
 export async function deleteDisabledUser(userId: number): Promise<void> {
