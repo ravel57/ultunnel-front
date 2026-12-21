@@ -18,7 +18,21 @@
 			</div>
 			<q-spinner v-if="isToggling" class="toggle-spinner" size="18px"/>
 		</div>
+		<q-btn
+			v-if="user.isEnabled === false"
+			flat
+			no-caps
+			color="negative"
+			icon="delete_outline"
+			label="Удалить"
+			:loading="isDeleting"
+			:disable="isToggling || isRotatingKey"
+			@click="deleteUser"
+		/>
 	</div>
+	<q-banner v-if="deletionError" class="bg-red-1 text-negative" role="alert">
+		{{ deletionError }}
+	</q-banner>
 	<div class="user-info">
 		<div class="user-info-section">
 			<img
@@ -91,7 +105,9 @@ import ProxyServerView from "./ProxyServerView.vue";
 import {ProxyServer} from "../../models/ProxyServer";
 import {User} from "../../models/User";
 import {PropType} from "vue";
-import {regenerateSecretKey, setUserEnabled} from "../../api/adminApi";
+import axios from "axios";
+import {deleteDisabledUser, regenerateSecretKey, setUserEnabled} from "../../api/adminApi";
+import {useStore} from "../../store";
 
 export default {
 	name: "UserView",
@@ -101,6 +117,8 @@ export default {
 	data: () => ({
 		isToggling: false,
 		isRotatingKey: false,
+		isDeleting: false,
+		deletionError: "",
 	}),
 
 	props: {
@@ -135,7 +153,7 @@ export default {
 		},
 
 		async setEnabled(value: boolean): Promise<void> {
-			if (this.isToggling || this.user.isEnabled === value) return
+			if (this.isToggling || this.isDeleting || this.user.isEnabled === value) return
 
 			const previousValue = this.user.isEnabled
 			this.user.isEnabled = value
@@ -148,6 +166,27 @@ export default {
 				console.error("Не удалось изменить состояние пользователя", error)
 			} finally {
 				this.isToggling = false
+			}
+		},
+
+		async deleteUser(): Promise<void> {
+			if (this.user.isEnabled !== false || this.isToggling || this.isDeleting || this.isRotatingKey) return
+			if (!window.confirm(
+				`Удалить пользователя «${this.user.name}» и все его конфигурации, включая учётные записи на серверах?`
+			)) return
+
+			this.isDeleting = true
+			this.deletionError = ""
+			try {
+				await deleteDisabledUser(this.user.id)
+				const store = useStore()
+				store.users = store.users.filter(user => user.id !== this.user.id)
+				store.invalidateUserConfigs(this.user.id)
+			} catch (error) {
+				const message = axios.isAxiosError(error) ? error.response?.data?.message : undefined
+				this.deletionError = typeof message === "string" ? message : "Не удалось удалить пользователя"
+			} finally {
+				this.isDeleting = false
 			}
 		},
 
@@ -164,7 +203,7 @@ export default {
 		},
 
 		async rotateSecretKey(): Promise<void> {
-			if (this.isRotatingKey) return
+			if (this.isRotatingKey || this.isDeleting) return
 			const confirmed = window.confirm(
 				`Выдать пользователю «${this.user.name}» новый secret key?\n` +
 				"Старый перестанет работать: и для скачивания конфигурации, и для control.ultunnel.ru."

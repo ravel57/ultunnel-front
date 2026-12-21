@@ -106,6 +106,10 @@ export default defineComponent({
 
 	props: {
 		configTraffic: Object as PropType<Record<number, TrafficStats>>,
+		configs: {
+			type: Array as PropType<UserProxy[]>,
+			required: true,
+		},
 		protocol: {
 			type: Object as PropType<ProxyProtocol>,
 			required: true,
@@ -143,32 +147,6 @@ export default defineComponent({
 			return "";
 		},
 
-		getConfigProtocolType(userProxy: UserProxy): string {
-			// New API shape: proxy.type. Old API shape: type on the config itself.
-			return (
-				this.normalizeType(userProxy?.proxy?.type) ||
-				this.normalizeType(userProxy?.type)
-			);
-		},
-
-		matchesServer(userProxy: UserProxy): boolean {
-			// Backend may legally return null here. Never call .includes on it directly.
-			const configServer = typeof userProxy?.server === "string"
-				? userProxy.server
-				: userProxy?.peers?.find(peer => typeof peer.address === "string")?.address ?? "";
-			const host = typeof this.server?.host === "string"
-				? this.server.host
-				: "";
-			const serverIp = typeof this.protocol?.serverIp === "string"
-				? this.protocol.serverIp
-				: "";
-
-			return (
-				(host !== "" && configServer.includes(host)) ||
-				(serverIp !== "" && configServer === serverIp)
-			);
-		},
-
 		matchesProtocol(userProxy: UserProxy): boolean {
 			const protocolId = this.protocol?.id;
 			const configProtocolId = userProxy?.proxy?.id;
@@ -179,23 +157,8 @@ export default defineComponent({
 			}
 
 			const protocolName = this.normalizeType(this.protocol?.type);
-			const configProxyType = this.normalizeType(userProxy?.proxy?.type);
-
-			if (protocolName !== "" && configProxyType !== "") {
-				return protocolName === configProxyType && this.matchesServer(userProxy);
-			}
-
-			// Compatibility with old records. TROJAN2 is represented as trojan in sing-box.
-			const expectedConfigType = protocolName === "TROJAN2"
-				? "TROJAN"
-				: protocolName;
-			const configType = this.normalizeType(userProxy?.type);
-
-			return (
-				expectedConfigType !== "" &&
-				configType === expectedConfigType &&
-				this.matchesServer(userProxy)
-			);
+			const expectedConfigType = protocolName === "TROJAN2" ? "TROJAN" : protocolName;
+			return expectedConfigType !== "" && this.normalizeType(userProxy?.type) === expectedConfigType;
 		},
 
 		async addProtocolToUser(): Promise<void> {
@@ -217,30 +180,8 @@ export default defineComponent({
 
 			this.isAdding = true;
 			try {
-				const response = await axios.post<UserProxy>(
-					"/api/v1/add-proxy-to-user",
-					data,
-				);
-
-				const newConfig = (
-					response.data && typeof response.data === "object"
-						? response.data
-						: {}
-				) as UserProxy;
-
-				// Make UI state deterministic even if backend returns only the config fields.
-				if (!newConfig.proxy) {
-					newConfig.proxy = {
-						id: this.protocol.id,
-						type: this.protocol.type,
-					};
-				}
-
-				if (!Array.isArray(this.user.proxiesConfigs)) {
-					this.user.proxiesConfigs = [];
-				}
-
-				this.user.proxiesConfigs.push(newConfig);
+				await axios.post<UserProxy>("/api/v1/add-proxy-to-user", data);
+				useStore().invalidateUserConfigs(this.user.id, this.server.id);
 			} catch (error) {
 				console.error("Не удалось добавить прокси пользователю", error);
 			} finally {
@@ -272,7 +213,7 @@ export default defineComponent({
 					matched.id,
 				);
 
-                await useStore().fetchUsers();
+				useStore().invalidateUserConfigs(this.user.id, this.server.id);
 			} catch (error) {
                 this.removalError = axios.isAxiosError(error)
                     ? String(error.response?.data?.message || error.message) : String(error);
@@ -296,13 +237,7 @@ export default defineComponent({
 
 	computed: {
 		matchedUserProxy(): UserProxy | undefined {
-			const configs = Array.isArray(this.user?.proxiesConfigs)
-				? this.user.proxiesConfigs
-				: [];
-
-			return configs.find(
-				(userProxy: UserProxy) => this.matchesProtocol(userProxy),
-			);
+			return this.configs.find(config => this.matchesProtocol(config));
 		},
 
         matchedTraffic(): TrafficStats | undefined {
