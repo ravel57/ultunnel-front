@@ -228,12 +228,22 @@
 						:disable="availableProtocolTypes.length === 0"
 					/>
 				</div>
+				<template v-if="protocolTypesSelected.includes('OLCRTC')">
+					<q-input dense outlined v-model="olcrtcRoom" label="Комната olcRTC" :disable="isCreatingProtocol"/>
+					<q-input dense outlined v-model="olcrtcProvider" label="Провайдер" :disable="isCreatingProtocol"/>
+					<q-select dense outlined v-model="olcrtcTransport" label="Транспорт"
+						:options="['datachannel', 'vp8channel', 'seichannel']" :disable="isCreatingProtocol"/>
+					<q-input dense outlined v-model="olcrtcProviderToken" type="password"
+						label="Токен провайдера (если нужен серверу)" :disable="isCreatingProtocol"/>
+					<q-toggle v-if="olcrtcTransport !== 'seichannel'" v-model="olcrtcUdp" label="UDP" :disable="isCreatingProtocol"/>
+				</template>
 			</div>
             <div v-if="protocolFormError" class="text-negative" role="alert" style="white-space: pre-line">{{ protocolFormError }}</div>
 			<q-btn
 				class="new-user-modal-create-btn"
 				:loading="isCreatingProtocol"
-				:disable="!protocolServer || validSelectedProtocolTypes.length === 0"
+				:disable="!protocolServer || validSelectedProtocolTypes.length === 0 ||
+					(validSelectedProtocolTypes.includes('OLCRTC') && (!olcrtcRoom.trim() || !olcrtcProvider.trim()))"
 				@click="createNewProtocol"
 			>
 				{{ validSelectedProtocolTypes.length > 1 ? `Создать (${validSelectedProtocolTypes.length})` : 'Создать' }}
@@ -607,6 +617,11 @@ export default {
 		protocolLogin: "",
 		protocolPassword: "",
 		protocolTypesSelected: [] as string[],
+		olcrtcRoom: "",
+		olcrtcProvider: "jitsi",
+		olcrtcTransport: "datachannel",
+		olcrtcProviderToken: "",
+		olcrtcUdp: false,
 		proxyPort: "",
 		useServerIp: false,
 		serverIp: "",
@@ -631,6 +646,7 @@ export default {
 			ProxyType.WIREGUARD,
 			ProxyType.AMNEZIA_WG,
 			ProxyType.NAIVE,
+			ProxyType.OLCRTC,
 		],
 
 		isServerManagerDialogOpened: false,
@@ -825,10 +841,10 @@ export default {
 		selectAllAvailableProtocols() {
 			const managed = this.availableProtocolTypes
 				.map(it => it.name)
-				.filter(name => name !== "SSH")
+				.filter(name => name !== "SSH" && name !== "OLCRTC")
 			this.protocolTypesSelected = managed.length > 0
 				? managed
-				: this.availableProtocolTypes.map(it => it.name)
+				: this.availableProtocolTypes.map(it => it.name).filter(name => name !== "OLCRTC")
 		},
 
 		async createNewProtocol() {
@@ -849,6 +865,14 @@ export default {
 							type, login: this.protocolLogin, password: this.protocolPassword,
 							port: Number(this.protocolPort), proxyPort: Number(this.proxyPort || this.protocolPort),
 							serverIp: this.useServerIp ? this.serverIp : null,
+						} : type === "OLCRTC" ? {
+							type,
+							olcrtc: {
+								room: this.olcrtcRoom.trim(), provider: this.olcrtcProvider.trim(),
+								transport: this.olcrtcTransport,
+								providerToken: this.olcrtcProviderToken.trim() || null,
+								udp: this.olcrtcTransport !== "seichannel" && this.olcrtcUdp,
+							},
 						} : {type}
 						await axios.post(`/api/v1/add-proxy-to/${server.id}`, payload)
 						succeeded.add(type)
@@ -880,6 +904,11 @@ export default {
 			this.protocolLogin = ""
 			this.protocolPassword = ""
 			this.protocolTypesSelected = []
+			this.olcrtcRoom = ""
+			this.olcrtcProvider = "jitsi"
+			this.olcrtcTransport = "datachannel"
+			this.olcrtcProviderToken = ""
+			this.olcrtcUdp = false
 			this.proxyPort = ""
 			this.useServerIp = false
 			this.serverIp = ""
